@@ -1,101 +1,76 @@
 # 光伏·空调仿真平台
 
-> Photovoltaic‑Air‑Conditioner Sim Platform
-> 面向**光储直柔空调实验平台**（光伏 + 储能 + 热泵 + 相变蓄能 + 末端空调）的 Web 端仿真与数据可视化系统。
-> 当前状态：**M1 原理图 / M1.5 动画 / M2 数据读入 / M3 数据大屏 均已完成**
-> 最后更新：2026‑09‑28
+面向光储直柔空调实验平台，涵盖光伏、储能、热泵、相变蓄能和末端空调。Web 应用提供交互原理图、实验数据导入与回放，以及实验设备和电池管理系统（BMS）的实时观测。实时观测由服务端接收采集客户端上传的数据，对设备保持只读。Web 页面支持窄屏，Android 与 Windows 客户端通过原生 WebView 打开同一站点。
 
----
+本仓库在 GitHub 上公开可读。项目专有部分适用 [专有版权声明](./LICENSE)，第三方组件继续适用各自原有条款。
 
-## 这是什么
+## 页面入口
 
-一个纯前端的实验平台可视化系统，用仿真引擎驱动 SVG 动画还原原理图，并支持导入实验采集数据
-做时序回放与多维分析。
+| 路由 | 功能 |
+|---|---|
+| `/` | 原理图、部件动画、接线、参数预设和实验回放 |
+| `/analysis` | 实验数据导入、时序分析、能量统计、批次对比和数据质量检查 |
+| `/monitoring` | 统一登录、管理员工作台和按账户授权的设备列表 |
+| `/monitoring/devices/:deviceId` | 单台实验设备或 BMS 的实时指标和短时趋势 |
+| `/monitoring/manage` | 首次管理员初始化、设备接入与审批、账户及逐设备授权 |
 
-**明确不做**：硬件控制、IoT 接入、用户体系、移动端适配。
+兼容入口 `/experiment/realtime` 和 `/bms/realtime` 跳转到各自分类的设备列表，`/bms/manage` 跳转到管理页。
 
----
+## 本地快速开始
 
-## 快速开始
+使用与 [CI](./.github/workflows/ci.yml) 一致的 Node.js 20 和 pnpm 9.0.0。在仓库根目录执行以下命令，开发地址为 `http://localhost:5173`。
 
 ```bash
-cd apps/web
-pnpm install          # 或 npm install
-pnpm dev              # → http://localhost:5173
-pnpm typecheck
-pnpm test
-pnpm build && pnpm preview
+pnpm install --frozen-lockfile
+pnpm --filter web dev
 ```
 
-> 若在 Codex 环境中 `pnpm` 被安全网关拦截，改用本地二进制：
-> `./node_modules/.bin/vite` / `./node_modules/.bin/tsc --noEmit` / `./node_modules/.bin/vitest run`
+另开终端，在仓库根目录执行检查及构建。
 
----
+```bash
+pnpm --filter web typecheck
+pnpm --filter web test
+pnpm --filter web base:check
+pnpm --filter web test:realtime
+pnpm --filter web build
+```
 
-## 两个页面
+生产构建输出至 `apps/web/dist`，包含原理图部件 SVG。可用 `pnpm --filter web preview` 预览构建产物。已安装依赖且本机无法调用 pnpm 时，参考 [Web 应用命令](./apps/web/README.md#命令) 中的本地二进制用法。
 
-| 路由 | 页面 | 能力 |
-|---|---|---|
-| `/` | **原理图** | 13 个部件的 SVG 动画、部件拖拽、线缆绘制、21 个滑块、9 个预设场景、时序回放时间轴 |
-| `/analysis` | **数据大屏** | 导入 PDF/XLSX/CSV、实时监测 / 能量统计 / 占比分析 / 诊断对比四个视图、实验批次 A/B 对比、数据质量中心 |
-
----
+实时监控默认关闭。需要本地联调时，使用 [部署说明中的本机 HTTP 配置](./deploy/README.md#开发与验收)，并准备隔离的临时注册目录和测试初始化密钥。
 
 ## 导入实验数据
 
-真实采集数据**不随仓库分发**，需要在页面里上传，支持 `PDF` / `XLSX` / `XLS` / `CSV`。
+从 `/analysis` 上传 CSV、XLS、XLSX 或 PDF。程序按列名别名识别字段。对同一批次的多个来源，默认按真实时间戳对齐并保留共同有效帧。数据质量中心列出缺失时间戳、重复时间戳、越界或错位等问题，保留原始行供检查。
 
-- 字段口径以 IO 点表（`字段对照表.jpg`）为权威；程序按列名别名自动识别
-  （`T0.PV` → 相变温度、`D1.PV` → 直流电压、`电压(V)` → 电池包电压 …）
-- 多个来源按**真实时间戳**做严格同步交集（可调 ±0.5s ~ ±60s 容差），而不是按行号对齐
-- 数据质量中心会列出被隔离的行及原因（列错位、通道缺失、重复时间戳…），
-  原始行不会被删除
+可将下面的合成数据另存为 UTF-8 编码的 `demo-bms.csv`，上传后查看电池 BMS 数据源。自动测试所用的合成 XLSX 夹具可参见 [导入验收测试](./apps/web/src/services/actualDataAcceptance.test.ts)。本地 `data/` 目录由 Git 忽略，实际采集文件由用户运行时上传。
 
-> 力控等采集工具的导出可能出现整行列左移（温度通道里出现电压级数值）。
-> 平台会识别并隔离这类行 —— 实测某次上传 554 行中隔离 60 行，
-> 其中 48 行是温度通道混入 220.4V，12 行是末端传感器离线。
-
----
-
-## 目录结构
-
-```
-photovoltaic-air-conditioner/
-├─ AGENTS.md                  面向 AI 助手的工程规约（先读这个）
-├─ README.md                  本文件
-├─ apps/
-│  └─ web/                    React 18 + Vite 5 + TS 5 + Zustand 4 + ECharts 6
-├─ base-elements/             部件 SVG 与视觉规范
-├─ data/                      本地实验数据（.gitignore 忽略，不进仓库）
-├─ deploy/                    部署脚本与运维说明
-├─ .github/workflows/         CI / Release
-└─ docker-compose.yml         旧部署方式（保留但不参与生产发布）
+```csv
+采样时刻,电压(V),电流(A),SOC(%),剩余容量(Ah),环境温度
+2026/01/01 08:00:00,51.8,1.2,75.0,72.0,24.0
+2026/01/01 08:00:02,51.7,1.3,74.9,71.9,24.1
 ```
 
----
+## 部署与发布
 
-## 文档
+生产镜像由 Node.js 服务提供 Web 应用和 API，容器默认监听 `8080`，健康检查路径为 `/health`。启用实时监控时使用单 Node 进程、Kubernetes 单副本 `Recreate`，配置同源 HTTPS、独立可写注册卷和只读初始化密钥文件。环境变量和脱敏配置示例见 [Kubernetes 部署说明](./deploy/README.md#必需环境与资源边界)。
 
-| 文档 | 用途 |
-|------|------|
-| [AGENTS.md](./AGENTS.md) | **工程规约**：命令、架构、不变量、已知限制、踩坑清单 |
-| [base-elements/README.md](./base-elements/README.md) | SVG 视觉规范 + 动画接入规范 |
-| [CICD持续集成部署.md](./CICD持续集成部署.md) | GitHub Actions → GHCR → Kubernetes 发布说明 |
-| [CICD持续集成概念.md](./CICD持续集成概念.md) | CI/CD 概念说明 |
-| [deploy/README.md](./deploy/README.md) | Kubernetes 更新、状态检查与回滚速查 |
+实时设备接入在 `/monitoring/manage` 完成。支持认领的采集端发起请求后，由管理员审批并分配设备权限。新设备认领获批时默认启用常驻上传，可通过服务端设备配置接口调整。仍可手工注册并向采集端提供配置。入口及操作步骤见 [注册与凭据](./deploy/README.md#注册与凭据)。
 
-设计过程中的需求/规划类文档不纳入版本管理（见 `.gitignore`）。
+| 发布路径 | 触发方式与产物 | 后续操作 |
+|---|---|---|
+| Web 与服务端 | `vX.Y.Z` 或 `vX.Y.Z-rcN` 标签触发 [Release](./.github/workflows/release.yml)，校验源码并将镜像推送到 GHCR。正式版同时更新 `latest`。 | 运维使用该次发布的镜像摘要手动更新 Kubernetes 并检查 rollout。网页页眉显示构建标签和提交 SHA。 |
+| Android 与 Windows 客户端 | 手动触发 [Client Packages](./.github/workflows/client-build.yml) 可生成试装产物。正式版用 `client-vX.Y.Z` 标签，两端构建和 APK 签名校验通过后发布 APK、Windows 安装 EXE 及校验文件。 | 按[客户端安装与验收](./deploy/CLIENT-INSTALL.md)完成试装后发布正式标签。Android 构建使用 JDK 17、Gradle 8.11.1 和 SDK 35。Windows 构建使用 .NET 8 和 Inno Setup 6，运行依赖 WebView2 Evergreen Runtime。客户端独立发版，云端通过 Web 发布路径更新。 |
 
----
+两条发布路径都要求版本标签指向 `main` 已包含的提交。
 
-## 技术栈
+## 源码与文档
 
-React 18 · Vite 5 · TypeScript 5 · Zustand 4 · ECharts 6 · SheetJS · pdf.js · Vitest
-
----
-
-## 部署
-
-生产运行在 Kubernetes。GitHub Actions 负责校验、构建并推送镜像到 GHCR，
-生产更新由运维人员在服务器上执行 `kubectl set image` + `kubectl rollout status`。
-详见 [deploy/README.md](./deploy/README.md)。
+| 路径 | 内容 |
+|---|---|
+| [`apps/web/`](./apps/web/README.md) | React、Vite、TypeScript、Zustand 和 ECharts 应用，含 Node.js 实时 API 与测试 |
+| [`base-elements/`](./base-elements/README.md) | 原理图部件 SVG、视觉与动画接入规范 |
+| [`clients/`](./clients/) | Android Kotlin WebView 与 Windows WinForms WebView2 工程 |
+| [`deploy/`](./deploy/README.md) | Kubernetes 更新、状态检查、回滚和实时模块接入 |
+| [`AGENTS.md`](./AGENTS.md) | 工程约定、架构和实现约束 |
+| [CI/CD 部署说明](./CICD持续集成部署.md) · [CI/CD 概念](./CICD持续集成概念.md) | 工作流、镜像和部署背景 |
