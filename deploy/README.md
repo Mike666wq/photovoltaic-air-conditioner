@@ -31,23 +31,22 @@ Release 构建会把触发构建的 Git Tag 和 `github.sha` 注入前端：各�
 
 正式版同时更新 `latest`，Kubernetes 发布应使用本次Release输出的不可变 `@sha256:…` 镜像引用，并记录旧镜像、Deployment修订与私密注册文件备份。不要以推送镜像代称部署完成。
 
-## Kubernetes 手动滚动更新
+## Kubernetes 手动更新镜像
 
-登录 Kubernetes 服务器后执行，将版本号替换为刚发布成功的 Tag：
+执行前将示例中的命名空间、Deployment、容器名和镜像地址换为目标环境的值。`IMAGE_REF` 填写本次 Release 输出的完整摘要引用。启用实时监控的 Deployment 使用单副本 `Recreate`。
 
 ```bash
-kubectl -n cloud set image deployment/pv-ac-sim-web \
-  pv-ac-sim-web=ghcr.io/mike666wq/photovoltaic-air-conditioner:v0.2.3
-
-kubectl -n cloud rollout status deployment/pv-ac-sim-web --timeout=5m
+IMAGE_REF='ghcr.io/example/pvac-web@sha256:<本次发布的镜像摘要>'
+kubectl -n pvac-demo set image deployment/pvac-web "pvac-web=${IMAGE_REF}"
+kubectl -n pvac-demo rollout status deployment/pvac-web --timeout=5m
 ```
 
-`rollout status` 显示 `successfully rolled out` 即更新完成。再检查：
+`rollout status` 显示 `successfully rolled out` 后，检查 Deployment、Pod 和 Service，再通过网页页眉核对版本。
 
 ```bash
-kubectl -n cloud get deployment pv-ac-sim-web
-kubectl -n cloud get pods -l app=pv-ac-sim-web -o wide
-kubectl -n cloud get service pv-ac-sim-web
+kubectl -n pvac-demo get deployment pvac-web
+kubectl -n pvac-demo get pods -l app=pvac-web -o wide
+kubectl -n pvac-demo get service pvac-web
 ```
 
 ## 查看当前镜像与日志
@@ -98,14 +97,14 @@ kubectl -n cloud rollout undo deployment/pv-ac-sim-web --to-revision=2
 
 ### 协议与接口
 
-Windows客户端继续使用域名根 `https://pv-ac.bbben.xyz`，设备Bearer只用于：
+Windows 采集客户端使用站点 HTTPS 根地址。BMS 设备上传使用以下接口。
 
-- `POST /api/realtime/heartbeat`，完整返回 `subscriptionId`、`leaseSeconds`、`requestedPacks`；没有观看者返回空ID/0/空数组。
-- `POST /api/realtime/snapshots`，正文为 `{subscriptionId,snapshot}`；v1接受缓存完成或幂等重复后返回 `200 {"accepted":true}`。
+- `POST /api/realtime/heartbeat` 返回 `subscriptionId`、`leaseSeconds`、`requestedPacks` 等字段。存在观看者时，服务端按观看范围签发最多 45 秒的上传租约。无人观看时，开启常驻上传的设备可按其授权范围获得上传租约。关闭常驻上传且无人观看时，返回空订阅 ID、0 秒和空数组。
+- `POST /api/realtime/snapshots` 的正文为 `{subscriptionId,snapshot}`。服务端校验当前租约与设备的数据范围，缓存完成或幂等重复后返回 `200 {"accepted":true}`。
 
 字段名称、大小写与单位沿用交接v1。总压、电流、Ah除100；电芯保持mV；温度保持℃；电流仅标正负；原始告警尚未解码。允许缺失/null的periodSeconds。所有时间以Asia/Shanghai显示；receivedAt用于判断链路新鲜度，租约使用服务端单调时钟。
 
-浏览器通过独立观看会话调用auth/session、auth/login、auth/logout、devices、viewers POST/PUT/DELETE、latest、trend和events；管理员可DELETE设备cache。BMS与实验页面共用45秒观看租约（正常约15秒续期）和服务端单调时钟。设备心跳通常每15秒发送，只有有效观看者存在时服务端才签发最多45秒的上传租约；最后一个有效观看者退出后撤销上传授权。页面隐藏会暂停续租，先前正在观看的页面返回前台后自动恢复；用户手动暂停的页面不会自动恢复。EventSource断线会按有界退避重新申请租约，并通过游标读取缓存保留期内的历史；401/403会停止重试。登录及设备列表不会创建租约；点击“开始观测”后单页观看一台设备，返回列表或切换设备释放旧租约。连续失败最多自动重连8次（退避上限30秒），此后需手动开始；权限撤销返回获授权列表，登录失效返回统一登录。
+浏览器通过独立观看会话调用auth/session、auth/login、auth/logout、devices、viewers POST/PUT/DELETE、latest、trend和events；管理员可DELETE设备cache。BMS与实验页面共用45秒观看租约（正常约15秒续期）和服务端单调时钟。设备心跳通常每15秒发送。关闭常驻上传的设备由有效观看租约触发上传。页面隐藏会暂停续租，先前正在观看的页面返回前台后自动恢复；用户手动暂停的页面不会自动恢复。EventSource断线会按有界退避重新申请租约，并通过游标读取缓存保留期内的历史；401/403会停止重试。登录及设备列表不会创建租约；点击“开始观测”后单页观看一台设备，返回列表或切换设备释放旧租约。连续失败最多自动重连8次（退避上限30秒），此后需手动开始；权限撤销返回获授权列表，登录失效返回统一登录。
 
 趋势接口每次最多返回2000项并支持游标分页；保留时间为一小时，不再是旧文档中的每Pack 600点/10分钟。BMS保留总压、电流、SOC曲线；实验源按仪器、测点、来源和采集会话隔离逐点趋势。模拟与串口样本分开，不跨点插值伪造同步。
 
@@ -113,7 +112,7 @@ Windows客户端继续使用域名根 `https://pv-ac.bbben.xyz`，设备Bearer�
 
 ### 实验采集源 v1
 
-实验 Windows 客户端使用同一域名根与独立实验设备 Bearer，调用 `POST /api/experiment/heartbeat` 和 `POST /api/experiment/snapshots`。心跳返回 `subscriptionId`、`leaseSeconds` 与 `requestedDevices`；无人观看时租约为空。快照包含 `schemaVersion:1`、`module:"experiment"`、稳定 `deviceId`、连接/采集会话、序号、设备来源、仪器与逐点记录。服务端按共享有效观看租约验收上传，BMS 的 `/api/realtime/*` 路径与载荷保持原样。
+实验 Windows 客户端使用同一站点 HTTPS 根地址与独立实验设备凭据，调用 `POST /api/experiment/heartbeat` 和 `POST /api/experiment/snapshots`。心跳返回 `subscriptionId`、`leaseSeconds` 与 `requestedDevices`，应用与 BMS 一致的常驻上传和观看规则。快照包含 `schemaVersion:1`、`module:"experiment"`、稳定 `deviceId`、连接/采集会话、序号、设备来源、仪器与逐点记录。服务端按上传租约和仪器范围校验快照。
 
 正式仪器目录在 `apps/web/shared/experiment/point-contract.json`，列出37个注册测点。服务端校验仪器、测点、站号、零基地址、寄存器数量、单位、质量和时间；不自行增加点位或替客户端换算，实验v1继续使用现有本地上传格式，不新增采样周期字段、云端采样或重采样。合法 `serial` 与 `simulation` 上传均可接收，旧模拟许可字段不再限制接收。网页按仪器自动跟随服务端接受顺序，逐通道标明客户端声明来源，并醒目提示包含模拟数据；来源切换不补另一来源读数。页面按本地quality显示测点：good保留最近本地观测值（包括零值和RAW显示），stale显示旧数据，失败与未知质量保持各自状态；网页展示原采集时间和距采集时长，但不会仅凭时长改判质量。good表示本地报告该次观测有效，不保证当前读数。心跳与网站连接状态独立展示，不代表测点新鲜度。趋势只绘制实际收到的点，不按时间间隔插断点或插值；来源、采集会话变化及实际null/失败观测仍断开。所有实验测点及趋势只在服务端一小时短缓存内保留，过期后移除；缓存到期是存储保留期限，不是本地质量判定。逐台仪器并不构成同步采样轮次；网页只读，不会操作 PLC。Windows 配置下载是供人员手工填写的说明文件，不承诺客户端可导入格式。
 
@@ -123,7 +122,9 @@ Windows客户端继续使用域名根 `https://pv-ac.bbben.xyz`，设备Bearer�
 
 入口 `/monitoring/manage`（兼容别名 `/bms/manage`），提供首次管理员初始化、独立设备注册、逐设备账户授权与启停、密码重置、令牌轮换和删除，以及Windows配置说明。已初始化后的管理地址统一分流到登录页；观察用户不能看到接入内容，管理API严格拒绝非管理员。模块默认关闭，不内置生产账户或公开注册。
 
-推荐网页注册流程：
+支持认领的采集端可从本地发起设备认领。管理员在 `/monitoring/manage` 的“待批准设备”中处理申请。新设备认领获批后默认开启常驻上传，可通过服务端设备配置接口调整 `alwaysUpload`。两类设备各自分配采集范围和观看权限。
+
+首次初始化及手工注册流程如下。
 
 1. 运维配置**独立可写持久卷**和随机初始化密钥文件，启用下面的环境变量。密钥通过安全方式交给站点持有者，不贴在聊天或日志。
 2. 站点持有者打开 `/bms/manage`，输入初始化密钥、自选管理员用户名和至少12位密码。只允许创建首个管理员一次，之后初始化接口关闭；无需先有观看账户。
@@ -131,7 +132,7 @@ Windows客户端继续使用域名根 `https://pv-ac.bbben.xyz`，设备Bearer�
 4. 在“账户与观看授权”创建观察账户并勾选可观测设备，可同时授予多台实验设备和BMS，也可暂不授权。两类设备无需绑定或配对；管理员可以观测全部注册设备。
 5. 下载页面生成的 **Windows 手动配置说明（含一次性令牌）**，由操作人员把域名根、设备编号和上传令牌手工填入相应客户端。它是说明文件，不保证客户端可导入。令牌关闭后不能再读取；丢失时轮换，旧令牌立即失效并结束观看。
 6. 管理员可原子修改最终设备集合与账户启停状态，并重置他人密码（不能自重置）；撤权仅结束该账户相应设备观看，停用或密码重置撤销该账户全部会话。旧整体权限映射保留既有可见设备、不自动覆盖新注册设备；编辑账户时展示完整有效权限，保存后清除该账户对旧字段的依赖。
-7. Windows先确认仪器本地采集和记录正常，再按手动说明启用HTTPS云连接。浏览器进入 `/monitoring`、对应 `/bms/realtime` 或 `/experiment/realtime` 并明确开始观看；此时有效租约才会请求新采样上传。管理页状态检查是只读请求，不会替用户开始观看。心跳只证明客户端在线，不能当作串口实测点已到达；尚未完成真实Windows客户端和正式HTTPS联合验收。
+7. Windows先确认仪器本地采集和记录正常，再按手动说明启用HTTPS云连接。浏览器进入 `/monitoring`、对应 `/bms/realtime` 或 `/experiment/realtime` 并明确开始观看；关闭常驻上传的设备此时可获得相应观看范围的上传租约。管理页状态检查是只读请求，不会替用户开始观看。心跳只证明客户端在线，不能当作串口实测点已到达；尚未完成真实Windows客户端和正式HTTPS联合验收。
 
 注册结果保存于 `BMS_REALTIME_REGISTRY_DIR/registry.json`：随机salt+scrypt密码散列、SHA-256设备令牌散列、逐设备授权、启停状态及旧权限兼容字段。写入通过串行队列、0600临时文件、fsync、原子重命名实现，落盘成功后更新内存；重启恢复注册信息，但不恢复登录、租约或短趋势。注册目录必须独立于公开 `dist` 和 `scenarios`；本模块启动会拒绝这些目录。备份这个文件时按私密凭据管理，不能提交仓库。
 
@@ -145,11 +146,13 @@ Windows客户端继续使用域名根 `https://pv-ac.bbben.xyz`，设备Bearer�
 
 ### 必需环境与资源边界
 
+以下示例使用保留域名。部署时将 `BMS_REALTIME_PUBLIC_ORIGIN` 改为站点实际的 HTTPS 源，将下列目录和文件映射到相应的持久卷及 Secret。
+
 ```text
 BMS_REALTIME_ENABLED=1
 BMS_REALTIME_REGISTRY_DIR=/app/bms-registry
 BMS_REALTIME_BOOTSTRAP_TOKEN_FILE=/run/bms-bootstrap/token
-BMS_REALTIME_PUBLIC_ORIGIN=https://pv-ac.bbben.xyz
+BMS_REALTIME_PUBLIC_ORIGIN=https://pvac.example.invalid
 BMS_REALTIME_VIEWER_TTL_SECONDS=45
 BMS_REALTIME_MAX_DEVICES=20
 BMS_REALTIME_MAX_VIEWERS_PER_USER=4
@@ -162,7 +165,7 @@ BMS_REALTIME_MAX_CACHE_BYTES=134217728
 
 持久账户使用scrypt密码散列、逐设备 `devices` 与 `disabled` 字段；新账户 `monitoringAccess:false`，允许零设备授权。旧系统配置及设备 `allowSimulation` 字段只保留存储/协议兼容，不作为配对、缓存关联或模拟许可。上线不自动重写注册文件；既有整体权限通过原绑定只读映射，管理员编辑账户后转为显式最终设备集合。
 
-BMS与实验测点共用一小时内存保留、有效观看租约协调器和全局容量预算。单条观测到期后从latest和趋势移除；无观看租约时客户端不上传，但已有短缓存仍在一小时期限内保留。趋势按每次最多2000项分页，缓存预算超限则返回503 `CACHE_CAPACITY_EXCEEDED`，当前请求不部分提交；容量数值为估算值，不是进程RSS硬限制。数值百分比超出0–100保留并标注；告警false/null表示未知。BMS新鲜度窗口取max(15秒,3×periodSeconds)，周期未知取45秒；心跳超过45秒标离线，但心跳不能证明串口/采集状态。湿度0提示可能未接传感器。
+BMS与实验测点共用一小时内存保留、有效观看租约协调器和全局容量预算。单条观测到期后从latest和趋势移除；常驻上传或有效观看可获得上传租约，已有短缓存按一小时期限保留。趋势按每次最多2000项分页，缓存预算超限则返回503 `CACHE_CAPACITY_EXCEEDED`，当前请求不部分提交；容量数值为估算值，不是进程RSS硬限制。数值百分比超出0–100保留并标注；告警false/null表示未知。BMS新鲜度窗口取max(15秒,3×periodSeconds)，周期未知取45秒；心跳超过45秒标离线，但心跳不能证明串口/采集状态。湿度0提示可能未接传感器。
 
 设备正文限64KiB，含chunked累计；正文读取超时4秒，客户端请求上限5秒。单设备heartbeat30次/分钟、snapshot1800次/分钟。每账户最多4个跨模块共享活动页面；同一页面最多在BMS和实验模块各持一条租约。最多10个账户同时观看，每模块最多40条租约、每账户最多8条SSE。旧客户端未带`pageId`时每条租约单独计为一个页面。浏览器请求按账户限流，默认5000次/分钟、最大可设10000次/分钟。登录每连接来源10次/分钟，散列验证最多4个并行；注册账户存量硬上限为100。阶段4 Node生成负载测试覆盖10账户×4页面双路80租约与约2800请求/分钟并通过；它不代表现场上传量或正式HTTPS已验收。反向代理后连接来源可能是同一入口地址，应在实际Ingress另设合理登录限流。SSE Node写缓冲超过64KiB关闭连接；租约、会话、退役信息、去重和缓存均有界。
 
@@ -253,4 +256,4 @@ PORT=8080 node scripts/serve-prod.mjs
 
 ## Android与Windows轻量客户端
 
-独立客户端工程在`clients/`，构建与试装流程见[客户端安装说明](./CLIENT-INSTALL.md)。客户端固定加载正式HTTPS网页，云端部署须先包含客户端桥接支持。Client Packages手动构建试装产物；正式`client-vX.Y.Z`标签只发布APK/安装EXE，不更新镜像或Kubernetes。平台编译与真机验收尚需实际执行，不以网页测试代替安装包验收。
+独立客户端工程在`clients/`，构建与试装流程见[客户端安装说明](./CLIENT-INSTALL.md)。客户端固定加载正式HTTPS网页，云端部署须先包含客户端桥接支持。Client Packages手动构建试装产物；正式`client-vX.Y.Z`标签只发布APK/安装EXE，不更新镜像或Kubernetes。安装包发布前按客户端安装说明完成平台构建、签名校验与两端真机验收。

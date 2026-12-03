@@ -4,23 +4,24 @@ React 18 + Vite 5 + TypeScript 5 + Zustand 4 + ECharts 6。
 
 ## 命令
 
-```bash
-pnpm install
-pnpm dev            # dev server → http://localhost:5173
-pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest run（29 个测试文件）
-pnpm build          # tsc -b && vite build && node scripts/copy-svgs.mjs
-pnpm preview
-```
+安装、启动及 CI 检查见[仓库根目录的快速开始](../../README.md#本地快速开始)。本机无法调用 pnpm 且依赖已安装时，可在 `apps/web` 目录直接执行。
 
-> Codex 环境下 `pnpm` 可能被安全网关拦截，改用 `./node_modules/.bin/<tool>`。
+```bash
+./node_modules/.bin/vite
+./node_modules/.bin/tsc --noEmit
+./node_modules/.bin/vitest run
+node scripts/sync-base-contract.mjs --check
+node --test scripts/realtime/*.test.mjs
+./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build && node scripts/copy-svgs.mjs
+./node_modules/.bin/vite preview
+```
 
 ## 目录
 
 ```
 src/
 ├─ main.tsx              入口（Safari ReadableStream polyfill + ErrorBoundary）
-├─ App.tsx               路由（/ 与 /analysis）+ 全局 ToastContainer
+├─ App.tsx               原理图、分析、监控与管理路由 + 全局 ToastContainer
 ├─ pages/
 │  ├─ SchematicPage.tsx      原理图页布局
 │  └─ AnalysisDashboardPage.tsx  数据大屏（最大页面，导入/视图/批次/诊断）
@@ -39,7 +40,6 @@ src/
 
 ## 注意
 
-- **测试不得依赖 `data/` 目录**（该目录被 gitignore 且不进仓库，CI 上不存在）。
-  需要数据时用 `xlsx` 库现场生成夹具，范例见 `src/services/actualDataAcceptance.test.ts`。
+- 测试使用运行时生成的夹具。XLSX 范例见[导入验收测试](./src/services/actualDataAcceptance.test.ts)。仓库根目录的 `data/` 由 Git 忽略。
 - 开发中如遇 SVG 更新不生效，用 `Cmd+Shift+R` 硬刷新绕过浏览器缓存。
-- 详细工程规约见根目录 [`AGENTS.md`](../AGENTS.md)。
+- 详细工程规约见根目录 [`AGENTS.md`](../../AGENTS.md)。
